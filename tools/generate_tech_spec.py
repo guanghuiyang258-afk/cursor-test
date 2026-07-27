@@ -10,7 +10,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from docx_builder import SpecDocument
 
-OUTPUT = Path(__file__).resolve().parent.parent / "docs" / "鞋类电商平台技术方案.docx"
+DOCS = Path(__file__).resolve().parent.parent / "docs"
+OUTPUT = DOCS / "鞋类电商平台技术方案.docx"
+ARCH_IMAGE = DOCS / "images" / "architecture.png"
+
+
+def ensure_architecture_image():
+    """架构图已随仓库提交，缺失时才调用绘图脚本重新生成（该脚本依赖 matplotlib）。"""
+    if ARCH_IMAGE.exists():
+        return ARCH_IMAGE
+    from draw_architecture import build
+
+    return build(ARCH_IMAGE.parent)
 
 
 def build_cover(d: SpecDocument):
@@ -147,23 +158,41 @@ def chapter_3(d: SpecDocument):
         "**一切可降级**：每个非核心功能都有开关与兜底策略，极端流量下保证“能浏览、能下单、能支付”。",
     ])
 
-    d.h2("3.2 分层架构")
-    d.p("系统自上而下分为六层，层与层之间通过明确的接口通信，禁止跨层直接访问数据库。")
+    d.h2("3.2 技术架构图")
+    d.p(
+        "系统自上而下分为七层，层与层之间通过明确的接口通信，只允许自上而下依赖，禁止跨层直接访问数据库。"
+        "右侧的支撑体系（服务治理、可观测性、安全合规、研发交付、质量保障）横向贯穿所有层次，"
+        "不属于某一层，而是所有层共同使用的基础能力。"
+    )
+    d.landscape_figure(ensure_architecture_image(), width_cm=25.1,
+                       caption="平台整体技术架构")
+    d.p(
+        "看这张图时有三个要点。第一，业务服务层的每个服务独占自己的数据表，服务之间只通过接口或消息通信；"
+        "第二，中台能力层的存在是为了让库存扣减、计价、支付、风控这些高风险逻辑只有一份实现，"
+        "营销活动与限量发售复用而不重写，避免出现多套库存扣减代码这类事故源头；"
+        "第三，限量发售服务虽然画在业务服务层，但它在物理上独立部署、使用独立的数据库与 Redis 分片，"
+        "目的是让发售时的脉冲流量即使把自己打满也不会影响常规交易。"
+    )
+
+    d.h2("3.3 各层职责")
+    d.p("下表逐层说明职责边界与关键组件，可与上图对照阅读。")
     d.table(
         ["层次", "职责", "关键组件"],
         [
-            ["客户端层", "iOS / Android App、微信小程序、H5、PC 站、商家后台、运营后台", "原生 + 跨端框架、静态资源走 CDN"],
-            ["接入层", "域名解析、四七层负载、DDoS 清洗、WAF、静态加速、动态加速", "DNS、LVS / SLB、Nginx / OpenResty、CDN、WAF"],
-            ["网关层", "统一鉴权、路由、限流熔断、协议转换、灰度分流、签名校验、日志埋点", "Spring Cloud Gateway 或 Apache APISIX、Sentinel"],
-            ["业务服务层", "按域拆分的业务微服务，承载领域逻辑与编排", "用户、商品、搜索、购物车、订单、支付、履约、售后、营销、发售服务"],
-            ["中台能力层", "跨业务复用的通用能力", "库存中心、计价引擎、支付网关、风控引擎、消息中心、文件服务、任务调度"],
-            ["数据与基础设施层", "存储、缓存、消息、检索、计算与运维底座", "MySQL、Redis、RocketMQ / Kafka、Elasticsearch、对象存储、Kubernetes、可观测平台"],
+            ["客户端层", "面向消费者的多端应用，以及面向商家、运营、客服的管理端", "原生 App + 跨端框架、小程序、静态资源走 CDN"],
+            ["接入层", "域名解析、四七层负载、DDoS 清洗、WAF、静态与动态加速", "DNS、LVS / SLB、Nginx / OpenResty、CDN、WAF"],
+            ["网关层", "统一鉴权、路由、限流熔断、协议转换、灰度分流、签名校验、日志埋点", "Apache APISIX 或 Spring Cloud Gateway、Sentinel"],
+            ["业务服务层", "按域拆分的业务微服务，承载领域逻辑与流程编排", "用户、商品、搜索、购物车、订单、支付、库存、营销、发售、履约、售后等服务"],
+            ["中台能力层", "跨业务复用的通用能力，高风险逻辑只保留一份实现", "计价引擎、支付网关、风控引擎、库存扣减内核、消息中心、任务调度、码表服务"],
+            ["数据存储层", "关系存储、缓存、消息、检索、分析与文件存储", "MySQL 分库分表、Redis Cluster、RocketMQ、Elasticsearch、ClickHouse、对象存储"],
+            ["基础设施层", "容器编排、多可用区部署、弹性伸缩与制品管理", "Kubernetes、多可用区、HPA、镜像仓库与制品库"],
+            ["支撑体系（横向）", "贯穿所有层的治理、观测、安全、交付与质量能力", "Nacos、Sentinel、Prometheus、SkyWalking、ELK、KMS、CI / CD、压测与混沌工程"],
         ],
         widths=[2.6, 6.2, 6.2],
         caption="分层架构与职责",
     )
 
-    d.h2("3.3 服务拆分")
+    d.h2("3.4 服务拆分")
     d.p("每个服务独占自己的数据库表，跨服务数据一律通过接口或消息获取，禁止跨库联表查询，为后续独立扩容与独立发布留出空间。")
     d.table(
         ["服务", "核心职责", "主要存储", "读写特征"],
@@ -185,7 +214,7 @@ def chapter_3(d: SpecDocument):
         caption="服务清单与存储归属",
     )
 
-    d.h2("3.4 技术选型")
+    d.h2("3.5 技术选型")
     d.table(
         ["类别", "选型", "理由", "备选"],
         [
@@ -208,7 +237,7 @@ def chapter_3(d: SpecDocument):
         caption="技术选型与理由",
     )
 
-    d.h2("3.5 部署拓扑")
+    d.h2("3.6 部署拓扑")
     d.p(
         "生产环境采用同城双可用区部署，应用无状态实例在两个可用区对等部署，通过负载均衡按权重分发；"
         "MySQL 采用一主两从跨可用区，主库故障时由高可用组件自动切换；Redis Cluster 每个分片主从跨可用区；"

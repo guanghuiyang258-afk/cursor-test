@@ -3,6 +3,7 @@
 import unicodedata
 
 from docx import Document
+from docx.enum.section import WD_ORIENT, WD_SECTION
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml import OxmlElement
@@ -93,8 +94,9 @@ class SpecDocument:
 
     # ---------- 基础排版 ----------
 
-    def _configure_page(self):
-        section = self.doc.sections[0]
+    def _configure_page(self, section=None):
+        section = section or self.doc.sections[0]
+        section.orientation = WD_ORIENT.PORTRAIT
         section.page_width = Cm(21.0)
         section.page_height = Cm(29.7)
         section.top_margin = Cm(2.5)
@@ -240,6 +242,30 @@ class SpecDocument:
         if caption:
             self._caption(caption, prefix="代码")
         self.doc.add_paragraph().paragraph_format.space_after = Pt(0)
+        return self
+
+    def image(self, path, width_cm=16.0, caption=None):
+        para = self.doc.add_paragraph()
+        para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        para.paragraph_format.space_before = Pt(6)
+        para.paragraph_format.space_after = Pt(2)
+        para.add_run().add_picture(str(path), width=Cm(width_cm))
+        if caption:
+            self._caption(caption, prefix="图")
+        return self
+
+    def landscape_figure(self, path, width_cm, caption=None):
+        """把宽幅图单独放在一个横向页上，按设计尺寸原样呈现，避免缩放后字迹难辨。"""
+        land = self.doc.add_section(WD_SECTION.NEW_PAGE)
+        land.orientation = WD_ORIENT.LANDSCAPE
+        land.page_width = Cm(29.7)
+        land.page_height = Cm(21.0)
+        land.top_margin = Cm(1.6)
+        land.bottom_margin = Cm(1.4)
+        land.left_margin = Cm(1.8)
+        land.right_margin = Cm(1.8)
+        self.image(path, width_cm, caption)
+        self._configure_page(self.doc.add_section(WD_SECTION.NEW_PAGE))
         return self
 
     def table(self, header, rows, widths=None, caption="", align_center_cols=()):
